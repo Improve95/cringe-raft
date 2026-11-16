@@ -55,8 +55,8 @@ public class RaftRuntimeConfiguration {
         return _ -> {
             eventLoop.start();
             try {
-                log.info("Waiting web initialization");
-                Thread.sleep(5000);
+//                log.info("Waiting web initialization");
+                Thread.sleep(3000);
             } catch (InterruptedException e) {
                 throw new RuntimeException(e);
             }

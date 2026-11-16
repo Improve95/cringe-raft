@@ -32,7 +32,7 @@ public final class EventLoop implements SmartLifecycle {
         if (running) {
             return;
         }
-        log.info("EventLoop started");
+//        log.info("EventLoop started");
         termination = new CompletableFuture<>();
         running = true;
         thread = Thread.ofPlatform().name("raft-event-loop").start(this::run);
