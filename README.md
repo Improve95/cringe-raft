@@ -110,7 +110,8 @@ Swagger UI доступен на каждом узле: `http://localhost:8081/s
 (также порты 8082 и 8083). OpenAPI JSON: `/v3/api-docs`, YAML: `/v3/api-docs.yaml`.
 
 - `GET /status`: `nodeId`, `role`, `term`, `leaderId` (null до обнаружения лидера).
-- `GET /log`: локальные `entries` и `commitIndex`.
+- `GET /log`: локальные `entries`, `commitIndex` и `state` с последней зафиксированной и последней записью и их индексами.
+  При отсутствии записи соответствующее поле равно `null`, а индекс — `0`.
 - `POST /entries`: команда `{ "command": "hello" }`; ответ `{ "index": 2, "term": 1 }`
   после фиксации большинством. Фолловер возвращает HTTP 409 с известным `leaderId`.
 - `POST /raft/request-vote`: запрос голоса

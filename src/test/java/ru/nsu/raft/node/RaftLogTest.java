@@ -11,6 +11,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RaftLogTest {
     @Test
+    void snapshotReportsCommittedAndLastEntriesIndependently() {
+        var log = new RaftLog();
+        var empty = log.snapshot();
+        assertThat(empty.state().lastCommittedEntry()).isNull();
+        assertThat(empty.state().lastCommittedIndex()).isZero();
+        assertThat(empty.state().lastEntry()).isNull();
+        assertThat(empty.state().lastIndex()).isZero();
+
+        var first = log.append(1, "first");
+        var second = log.append(1, "second");
+        assertThat(log.snapshot().state().lastCommittedEntry()).isNull();
+        log.commitThrough(1);
+        var snapshot = log.snapshot();
+        assertThat(snapshot.state().lastCommittedEntry()).isEqualTo(first);
+        assertThat(snapshot.state().lastCommittedIndex()).isEqualTo(1);
+        assertThat(snapshot.state().lastEntry()).isEqualTo(second);
+        assertThat(snapshot.state().lastIndex()).isEqualTo(2);
+
+        log.commitThrough(2);
+        assertThat(log.snapshot().state().lastCommittedEntry()).isEqualTo(second);
+        assertThat(snapshot.state().lastCommittedEntry()).isEqualTo(first);
+    }
+
+    @Test
     void rejectsMismatchingPrefixWithoutChangingLog() {
         var log = new RaftLog();
         log.append(1, "kept");

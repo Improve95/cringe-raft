@@ -56,13 +56,11 @@ public final class LeaderState extends AbstractRaftState {
         var entry = node.log().append(node.term(), event.request().command());
         pending.add(entry, event.reply());
         pending.removeExpired();
-        advanceCommitIndex();
-        broadcast();
     }
 
     @Override
     protected void handleAppendEntriesResponse(AppendEntriesResponseReceived event) {
-        PeerReplication progress = replication.get(event.from());
+        var progress = replication.get(event.from());
         if (progress == null || event.request().term() != node.term() || !progress.acknowledge(event)) {
             return;
         }
@@ -70,8 +68,10 @@ public final class LeaderState extends AbstractRaftState {
         if (committed) {
             broadcast();
         } else if (!event.response().success() || progress.nextIndex() <= node.log().lastIndex()) {
-            node.properties().peers().stream().filter(peer -> peer.id().equals(event.from()))
-                .findFirst().ifPresent(this::sendAppendEntries);
+            node.properties().peers().stream()
+                .filter(peer -> peer.id().equals(event.from()))
+                .findFirst()
+                .ifPresent(this::sendAppendEntries);
         }
     }
 
@@ -80,11 +80,14 @@ public final class LeaderState extends AbstractRaftState {
     }
 
     private void sendAppendEntries(Peer peer) {
-        PeerReplication progress = replication.get(peer.id());
+        var progress = replication.get(peer.id());
         long previousIndex = progress.nextIndex() - 1;
         var request = new AppendEntriesRequest(
-            node.term(), node.properties().nodeId(),
-            previousIndex, node.log().termAt(previousIndex), node.log().entriesFrom(progress.nextIndex()),
+            node.term(),
+            node.properties().nodeId(),
+            previousIndex,
+            node.log().termAt(previousIndex),
+            node.log().entriesFrom(progress.nextIndex()),
             node.log().commitIndex());
         node.peerClient().appendEntries(peer, progress.nextRequestId(), request);
     }

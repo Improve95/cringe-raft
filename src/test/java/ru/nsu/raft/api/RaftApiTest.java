@@ -62,7 +62,11 @@ class RaftApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.index").value(2))
             .andExpect(jsonPath("$.term").value(1));
         mvc.perform(get("/log")).andExpect(status().isOk()).andExpect(jsonPath("$.commitIndex").value(2))
-            .andExpect(jsonPath("$.entries[1].command").value("hello"));
+            .andExpect(jsonPath("$.entries[1].command").value("hello"))
+            .andExpect(jsonPath("$.state.lastCommittedEntry.command").value("hello"))
+            .andExpect(jsonPath("$.state.lastCommittedIndex").value(2))
+            .andExpect(jsonPath("$.state.lastEntry.command").value("hello"))
+            .andExpect(jsonPath("$.state.lastIndex").value(2));
 
         postJson(
             "/raft/request-vote",

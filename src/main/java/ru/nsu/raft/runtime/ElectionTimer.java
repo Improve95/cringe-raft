@@ -37,7 +37,7 @@ public final class ElectionTimer {
 
     public void start() {
         if (periodicCheck == null) {
-            log.info("Election timer started");
+//            log.info("Election timer started");
             periodicCheck = scheduler.scheduleWithFixedDelay(
                 this::checkTimeout,
                 checkIntervalNanos,

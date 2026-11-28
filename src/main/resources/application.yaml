@@ -31,4 +31,4 @@ raft:
 
 logging:
   level:
-    ru.nsu.raft: ${HANDLING_EVENT_LEVEL:DEBUG}
+    ru.nsu.raft: ${HANDLING_EVENT_LEVEL:INFO}
