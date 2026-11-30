@@ -42,6 +42,6 @@ public final class FollowerState extends AbstractRaftState {
         log.trace(
             "[{}] term={} AppendEntries from {} success={}",
             node.properties().nodeId(), node.term(), request.leaderId(), success);
-        return new AppendEntriesResponse(node.term(), success);
+        return appendEntriesResponse(request, success);
     }
 }

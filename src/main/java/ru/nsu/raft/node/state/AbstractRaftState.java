@@ -35,7 +35,7 @@ public abstract class AbstractRaftState implements RaftState {
             return node.state().onAppendEntries(request);
         }
         if (request.term() < node.term()) {
-            return new AppendEntriesResponse(node.term(), false);
+            return appendEntriesResponse(request, false);
         }
         return acceptAppendEntries(request);
     }
@@ -62,6 +62,16 @@ public abstract class AbstractRaftState implements RaftState {
     protected AppendEntriesResponse acceptAppendEntries(AppendEntriesRequest request) {
         node.becomeFollower(node.term());
         return node.state().onAppendEntries(request);
+    }
+
+    protected AppendEntriesResponse appendEntriesResponse(AppendEntriesRequest request, boolean success) {
+        long commitIndex = node.log().commitIndex();
+        return new AppendEntriesResponse(
+            node.term(),
+            success,
+            node.log().lastIndex(),
+            commitIndex,
+            success && request.lastIndex() <= commitIndex);
     }
 
     protected void handleVoteResponse(String from, RequestVoteResponse response) {

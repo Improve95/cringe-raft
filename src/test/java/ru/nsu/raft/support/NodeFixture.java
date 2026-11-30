@@ -93,9 +93,12 @@ public final class NodeFixture {
     }
 
     public void acknowledge(SentAppend sent, long term, boolean success) {
+        acknowledge(sent, new AppendEntriesResponse(term, success, sent.request().lastIndex(), 0, false));
+    }
+
+    public void acknowledge(SentAppend sent, AppendEntriesResponse response) {
         node.handle(new AppendEntriesResponseReceived(
-            sent.peer().id(), sent.requestId(), sent.request(),
-            new AppendEntriesResponse(term, success)));
+            sent.peer().id(), sent.requestId(), sent.request(), response));
     }
 
     public record SentAppend(Peer peer, long requestId, AppendEntriesRequest request) {

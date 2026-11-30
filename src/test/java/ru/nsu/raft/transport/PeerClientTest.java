@@ -39,7 +39,9 @@ class PeerClientTest {
         });
         server.expect(requestTo("http://peer:8082/raft/append-entries")).andRespond(request -> {
             assertThat(Thread.currentThread().isVirtual()).isTrue();
-            return withSuccess("{\"term\":2,\"success\":true}", MediaType.APPLICATION_JSON).createResponse(request);
+            return withSuccess(
+                "{\"term\":2,\"success\":true,\"lastLogIndex\":5,\"commitIndex\":3,\"entriesCommitted\":false}",
+                MediaType.APPLICATION_JSON).createResponse(request);
         });
         var queue = new EventQueue();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -55,6 +57,9 @@ class PeerClientTest {
             assertThat(append.requestId()).isEqualTo(7);
             assertThat(append.from()).isEqualTo("b");
             assertThat(append.response().success()).isTrue();
+            assertThat(append.response().lastLogIndex()).isEqualTo(5);
+            assertThat(append.response().commitIndex()).isEqualTo(3);
+            assertThat(append.response().entriesCommitted()).isFalse();
         }
         server.verify();
     }

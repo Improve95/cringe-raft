@@ -16,6 +16,66 @@ import static org.mockito.Mockito.verify;
 
 class ReplicationTest {
     @Test
+    void shortFollowerCatchesUpInTwoRequests() {
+        var leader = new NodeFixture("b", "c");
+        for (int index = 0; index < 1000; index++) {
+            leader.log.append(0, "entry-" + index);
+        }
+        leader.timeout();
+        leader.vote("b", 1, true);
+        var follower = new NodeFixture("b", "c");
+
+        var first = leader.lastAppend("b");
+        assertThat(first.request().prevLogIndex()).isEqualTo(1000);
+        var rejected = follower.append(first.request());
+        assertThat(rejected.success()).isFalse();
+        assertThat(rejected.lastLogIndex()).isZero();
+        assertThat(rejected.commitIndex()).isZero();
+        assertThat(rejected.entriesCommitted()).isFalse();
+        leader.acknowledge(first, rejected);
+
+        var retry = leader.lastAppend("b");
+        assertThat(retry.request().prevLogIndex()).isZero();
+        assertThat(retry.request().entries()).hasSize(1001);
+        var accepted = follower.append(retry.request());
+        assertThat(accepted.success()).isTrue();
+        assertThat(accepted.lastLogIndex()).isEqualTo(1001);
+        assertThat(accepted.commitIndex()).isZero();
+        assertThat(accepted.entriesCommitted()).isFalse();
+        leader.acknowledge(retry, accepted);
+        assertThat(leader.log.commitIndex()).isEqualTo(1001);
+
+        var commit = follower.append(leader.lastAppend("b").request());
+        assertThat(commit.commitIndex()).isEqualTo(1001);
+        assertThat(commit.entriesCommitted()).isTrue();
+        assertThat(follower.log.snapshot()).isEqualTo(leader.log.snapshot());
+    }
+
+    @Test
+    void sameLengthConflictingLogBacktracksAndReplacesUncommittedEntries() {
+        var leader = new NodeFixture("b", "c");
+        leader.log.append(0, "common");
+        leader.log.append(1, "leader");
+        leader.timeout();
+        leader.vote("b", 1, true);
+        var follower = new NodeFixture("b", "c");
+        follower.log.append(0, "common");
+        follower.log.append(0, "different");
+
+        var first = leader.lastAppend("b");
+        var rejected = follower.append(first.request());
+        assertThat(rejected.success()).isFalse();
+        assertThat(rejected.lastLogIndex()).isEqualTo(2);
+        leader.acknowledge(first, rejected);
+
+        var retry = leader.lastAppend("b");
+        assertThat(retry.request().prevLogIndex()).isEqualTo(1);
+        var accepted = follower.append(retry.request());
+        assertThat(accepted.success()).isTrue();
+        assertThat(follower.log.snapshot().entries()).isEqualTo(leader.log.snapshot().entries());
+    }
+
+    @Test
     void clientReplyWaitsForMajorityOfTheWholeCluster() {
         var fixture = new NodeFixture("b", "c", "d", "e");
         fixture.timeout();
@@ -84,10 +144,14 @@ class ReplicationTest {
     @Test
     void followerNeverCommitsAnUnverifiedSuffixFromAHeartbeat() {
         var follower = new NodeFixture("b", "c");
-        follower.append(new AppendEntriesRequest(
+        var received = follower.append(new AppendEntriesRequest(
             2, "b", 0, 0,
             List.of(new LogEntry(1, 1, "prefix"), new LogEntry(2, 2, "unverified")), 0));
-        follower.append(new AppendEntriesRequest(3, "c", 1, 1, List.of(), 2));
+        assertThat(received.entriesCommitted()).isFalse();
+        var heartbeat = follower.append(new AppendEntriesRequest(3, "c", 1, 1, List.of(), 2));
+        assertThat(heartbeat.commitIndex()).isEqualTo(1);
+        assertThat(heartbeat.lastLogIndex()).isEqualTo(2);
+        assertThat(heartbeat.entriesCommitted()).isTrue();
         assertThat(follower.log.commitIndex()).isEqualTo(1);
         assertThat(follower.log.lastIndex()).isEqualTo(2);
     }
@@ -129,7 +193,7 @@ class ReplicationTest {
         for (int attempt = 0; attempt < 10; attempt++) {
             var sent = leader.lastAppend("b");
             var response = follower.append(sent.request());
-            leader.acknowledge(sent, response.term(), response.success());
+            leader.acknowledge(sent, response);
             if (response.success()) {
                 follower.append(leader.lastAppend("b").request());
                 return;

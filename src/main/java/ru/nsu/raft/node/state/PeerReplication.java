@@ -32,7 +32,8 @@ final class PeerReplication {
             matchIndex = Math.max(matchIndex, event.request().lastIndex());
             nextIndex = Math.max(nextIndex, matchIndex + 1);
         } else {
-            nextIndex = Math.max(1, Math.min(nextIndex - 1, event.request().prevLogIndex()));
+            long followerNextIndex = Math.min(Math.max(0, event.response().lastLogIndex()), nextIndex - 1) + 1;
+            nextIndex = Math.max(1, Math.min(Math.min(nextIndex - 1, event.request().prevLogIndex()), followerNextIndex));
             matchIndex = Math.min(matchIndex, nextIndex - 1);
         }
         return true;

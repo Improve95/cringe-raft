@@ -32,7 +32,6 @@ public final class EventLoop implements SmartLifecycle {
         if (running) {
             return;
         }
-//        log.info("EventLoop started");
         termination = new CompletableFuture<>();
         running = true;
         thread = Thread.ofPlatform().name("raft-event-loop").start(this::run);
@@ -49,13 +48,11 @@ public final class EventLoop implements SmartLifecycle {
     @Override
     public void stop(Runnable callback) {
         stop();
-        // Spring должен дождаться выхода EventLoop, прежде чем закрывать транспорт и таймеры.
         termination.thenRun(callback);
     }
 
     private void run() {
         try {
-            // HTTP-запрос мог попасть в очередь до ApplicationReadyEvent; сначала инициализируем ноду.
             dispatch(new NodeStarted());
             while (running) {
                 dispatch(queue.take());

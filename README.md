@@ -119,7 +119,10 @@ Swagger UI доступен на каждом узле: `http://localhost:8081/s
   ответ `{ "term": 1, "voteGranted": true }`.
 - `POST /raft/append-entries`: репликация или heartbeat
   `{ "term": 1, "leaderId": "node-2", "prevLogIndex": 0, "prevLogTerm": 0, "entries": [], "leaderCommit": 0 }`;
-  ответ `{ "term": 1, "success": true }`.
+  ответ `{ "term": 1, "success": true, "lastLogIndex": 0, "commitIndex": 0, "entriesCommitted": true }`.
+  `entriesCommitted` означает, что запрос принят и все записи до его последнего индекса зафиксированы
+  на фолловере; для пустого heartbeat проверяется предшествующий индекс. При отказе лидер использует
+  `lastLogIndex`, чтобы быстрее найти общий префикс, и отдельно проверяет термы.
 
 ```sh
 curl localhost:8081/status

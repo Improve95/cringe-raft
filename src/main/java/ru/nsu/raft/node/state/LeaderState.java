@@ -1,5 +1,6 @@
 package ru.nsu.raft.node.state;
 
+import lombok.extern.slf4j.Slf4j;
 import ru.nsu.raft.config.ClusterProperties.Peer;
 import ru.nsu.raft.node.NodeRole;
 import ru.nsu.raft.node.RaftNode;
@@ -10,6 +11,7 @@ import ru.nsu.raft.rpc.AppendEntriesRequest;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 public final class LeaderState extends AbstractRaftState {
     private final Map<String, PeerReplication> replication = new HashMap<>();
     private final PendingCommands pending = new PendingCommands();
@@ -89,6 +91,7 @@ public final class LeaderState extends AbstractRaftState {
             node.log().termAt(previousIndex),
             node.log().entriesFrom(progress.nextIndex()),
             node.log().commitIndex());
+        log.debug("Leader sendAppendEntries: {}", request);
         node.peerClient().appendEntries(peer, progress.nextRequestId(), request);
     }
 

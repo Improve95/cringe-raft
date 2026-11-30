@@ -44,7 +44,7 @@ class HigherTermTest {
         var oldRequest = new AppendEntriesRequest(0, "a", 0, 0, List.of(), 0);
         fixture.node.handle(new AppendEntriesResponseReceived(
             "b", 1, oldRequest,
-            new AppendEntriesResponse(5, false)));
+            new AppendEntriesResponse(5, false, 0, 0, false)));
         assertFollowerInTermFive(fixture);
     }
 
