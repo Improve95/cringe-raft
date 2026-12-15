@@ -10,11 +10,25 @@ import ru.nsu.raft.rpc.AppendEntriesRequest;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import ru.nsu.raft.node.Command;
+import ru.nsu.raft.node.ApplyResult;
+import ru.nsu.raft.node.StateMachine.Lease;
+import ru.nsu.raft.node.event.LeaseDeadline;
 
 @Slf4j
 public final class LeaderState extends AbstractRaftState {
     private final Map<String, PeerReplication> replication = new HashMap<>();
     private final PendingCommands pending = new PendingCommands();
+
+    private record Timer(long deadline, long version, ScheduledFuture<?> task) {
+        void cancel() {
+            if (task != null) task.cancel(false);
+        }
+    }
+
+    private final Map<String, Timer> timers = new HashMap<>();
+    private long barrier;
 
     public LeaderState(RaftNode node) {
         super(node);
@@ -32,7 +46,7 @@ public final class LeaderState extends AbstractRaftState {
         node.properties().peers().forEach(peer ->
             replication.put(peer.id(), new PeerReplication(node.log().lastIndex() + 1)));
         // Raft §5.4.2: запись текущего терма позволяет зафиксировать унаследованный префикс.
-        node.log().append(node.term(), null);
+        barrier = node.log().append(node.term(), null).index();
         advanceCommitIndex();
         node.heartbeatScheduler().start();
         broadcast();
@@ -41,6 +55,7 @@ public final class LeaderState extends AbstractRaftState {
     @Override
     public void onExit() {
         node.heartbeatScheduler().stop();
+        timers.values().forEach(Timer::cancel);
         pending.failAll();
     }
 
@@ -55,9 +70,24 @@ public final class LeaderState extends AbstractRaftState {
         if (event.reply().isDone()) {
             return;
         }
-        var entry = node.log().append(node.term(), event.request().command());
+        Command command = event.request();
+        if (command instanceof Command.LeaseCommand lease) {
+            if (node.machine().lastApplied() < barrier) {
+                event.reply().complete(new ApplyResult(0, node.term(), "leader_not_ready"));
+                return;
+            }
+            String key = lease.key();
+            var active = node.machine().leases().get(key);
+            if (active != null) expireIfDue(new Command.Expire(key, active.owner(), active.version()));
+            if (command instanceof Command.Release release) {
+                long version = active != null && active.owner().equals(release.owner()) ? active.version() : 0;
+                command = new Command.Release(key, release.owner(), version);
+            }
+        }
+        var entry = node.log().appendOperation(node.term(), command);
         pending.add(entry, event.reply());
-        pending.removeExpired();
+        advanceCommitIndex();
+        broadcast();
     }
 
     @Override
@@ -77,6 +107,43 @@ public final class LeaderState extends AbstractRaftState {
         }
     }
 
+    private void applied(ApplyResult result) {
+        if (result.index() == barrier) {
+            node.machine().leases().forEach(this::arm);
+        } else if (result.index() > barrier && result.error() == null &&
+            node.log().entryAt(result.index()).operation() instanceof Command.LeaseCommand command) {
+            String key = command.key();
+            var active = node.machine().leases().get(key);
+            if (active == null || active.version() == result.index()) arm(key, active);
+        }
+        pending.complete(result);
+    }
+
+    private void arm(String key, Lease lease) {
+        Timer old = timers.remove(key);
+        if (old != null) old.cancel();
+        if (lease == null) return;
+        long deadline = node.heartbeatScheduler().now() + lease.nanos();
+        var event = new LeaseDeadline(node.term(), new Command.Expire(key, lease.owner(), lease.version()));
+        timers.put(key, new Timer(deadline, lease.version(), node.heartbeatScheduler().schedule(event, lease.nanos())));
+    }
+
+    public void deadline(LeaseDeadline event) {
+        if (event.term() == node.term() && expireIfDue(event.expire())) {
+            advanceCommitIndex();
+            broadcast();
+        }
+    }
+
+    private boolean expireIfDue(Command.Expire expire) {
+        Timer timer = timers.get(expire.key());
+        if (timer == null || timer.version() != expire.version()
+            || node.heartbeatScheduler().now() - timer.deadline() < 0) return false;
+        timers.remove(expire.key()).cancel();
+        node.log().appendOperation(node.term(), expire);
+        return true;
+    }
+
     private void broadcast() {
         node.properties().peers().forEach(this::sendAppendEntries);
     }
@@ -91,15 +158,14 @@ public final class LeaderState extends AbstractRaftState {
             node.log().termAt(previousIndex),
             node.log().entriesFrom(progress.nextIndex()),
             node.log().commitIndex());
-        log.debug("Leader sendAppendEntries: {}", request);
+
         node.peerClient().appendEntries(peer, progress.nextRequestId(), request);
     }
 
     private boolean advanceCommitIndex() {
         for (long index = node.log().lastIndex(); index > node.log().commitIndex(); index--) {
             if (node.log().termAt(index) == node.term() && replicatedOnMajority(index)) {
-                node.log().commitThrough(index);
-                pending.completeCommitted(node.log());
+                node.commitThrough(index, this::applied);
                 return true;
             }
         }

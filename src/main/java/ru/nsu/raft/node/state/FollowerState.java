@@ -37,7 +37,7 @@ public final class FollowerState extends AbstractRaftState {
         boolean success = node.log().appendFrom(request.prevLogIndex(), request.prevLogTerm(), request.entries());
         if (success) {
             // Figure 2: нельзя фиксировать непроверенный хвост за последней записью этого RPC.
-            node.log().commitThrough(Math.min(request.leaderCommit(), request.lastIndex()));
+            node.commitThrough(Math.min(request.leaderCommit(), request.lastIndex()), ignored -> {});
         }
         log.trace(
             "[{}] term={} AppendEntries from {} success={}",

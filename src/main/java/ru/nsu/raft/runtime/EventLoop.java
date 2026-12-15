@@ -70,11 +70,8 @@ public final class EventLoop implements SmartLifecycle {
     }
 
     private void dispatch(RaftEvent event) {
-        if (!((event instanceof AppendEntriesResponseReceived) || (event instanceof AppendEntriesReceived))) {
-            log.trace("[{}] handling {}", node.properties().nodeId(), event.getClass().getSimpleName());
-        }
-
         try {
+            log.trace("handling {}", event.getClass().getSimpleName());
             node.handle(event);
         } catch (Exception error) {
             event.fail(error);

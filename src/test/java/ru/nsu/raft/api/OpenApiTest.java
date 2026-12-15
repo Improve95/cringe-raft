@@ -61,4 +61,27 @@ class OpenApiTest {
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("openapi:")));
     }
+
+    @Test
+    void matchesClientContract() throws Exception {
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var expected = mapper.readTree(java.nio.file.Path.of("openapi_lock.json").toFile());
+        var actual = mapper.readTree(mvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsByteArray());
+        for (String section : java.util.List.of("/paths", "/components/schemas")) {
+            for (String name : expected.at(section).propertyNames()) {
+                // Swagger sorts required properties. Their order has no meaning in JSON Schema.
+                for (var doc : java.util.List.of(expected, actual)) {
+                    var required = doc.at(section).path(name).path("required");
+                    if (required.isArray()) {
+                        var sorted = required.values().stream().map(n -> n.stringValue()).sorted().toList();
+                        var array = (tools.jackson.databind.node.ArrayNode) required;
+                        array.removeAll();
+                        sorted.forEach(array::add);
+                    }
+                }
+                org.assertj.core.api.Assertions.assertThat(actual.at(section).get(name))
+                    .as(name).isEqualTo(expected.at(section).get(name));
+            }
+        }
+    }
 }

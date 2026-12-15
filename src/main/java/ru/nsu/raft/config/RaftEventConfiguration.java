@@ -36,6 +36,16 @@ public class RaftEventConfiguration {
     @Bean
     public Map<Class<? extends RaftEvent>, RaftEventHandler<RaftEvent>> raftEventHandlers() {
         return Map.ofEntries(
+            handler(ru.nsu.raft.node.event.LeaseDeadline.class, (node, event) -> {
+                if (node.state() instanceof ru.nsu.raft.node.state.LeaderState leader) leader.deadline(event);
+            }),
+            handler(ru.nsu.raft.node.event.ReadKey.class, (node, event) -> {
+                if (node.state().role() == ru.nsu.raft.node.NodeRole.LEADER) {
+                    event.reply().complete(node.machine().get(event.key()));
+                } else {
+                    event.fail(new ru.nsu.raft.api.NotLeaderException(node.leaderId()));
+                }
+            }),
             handler(NodeStarted.class, new NodeStartedHandler()),
             handler(ElectionTimeout.class, new ElectionTimeoutHandler()),
             handler(HeartbeatTick.class, new HeartbeatTickHandler()),

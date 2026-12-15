@@ -1,7 +1,7 @@
 package ru.nsu.raft.support;
 
-import ru.nsu.raft.api.EntryRequest;
-import ru.nsu.raft.api.EntryResponse;
+import ru.nsu.raft.node.Command;
+import ru.nsu.raft.node.ApplyResult;
 import ru.nsu.raft.config.ClusterProperties;
 import ru.nsu.raft.config.ClusterProperties.Peer;
 import ru.nsu.raft.config.RaftEventConfiguration;
@@ -82,9 +82,9 @@ public final class NodeFixture {
         return reply.join();
     }
 
-    public CompletableFuture<EntryResponse> submit(String command) {
-        var reply = new CompletableFuture<EntryResponse>();
-        node.handle(new ClientEntryReceived(new EntryRequest(command), reply));
+    public CompletableFuture<ApplyResult> submit(String command) {
+        var reply = new CompletableFuture<ApplyResult>();
+        node.handle(new ClientEntryReceived(new Command.Legacy(command), reply));
         return reply;
     }
 

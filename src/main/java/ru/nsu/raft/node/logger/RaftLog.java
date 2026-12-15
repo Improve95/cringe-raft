@@ -35,7 +35,13 @@ public class RaftLog {
     }
 
     public LogEntry append(long term, String command) {
-        var entry = new LogEntry(lastIndex() + 1, term, command);
+        return appendOperation(term, new ru.nsu.raft.node.Command.Legacy(command));
+    }
+
+    public LogEntry appendOperation(long term, ru.nsu.raft.node.Command operation) {
+        var entry = operation instanceof ru.nsu.raft.node.Command.Legacy(var text)
+            ? new LogEntry(lastIndex() + 1, term, text)
+            : new LogEntry(lastIndex() + 1, term, null, operation);
         entries.add(entry);
         snapshot = null;
         return entry;

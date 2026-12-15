@@ -114,6 +114,16 @@ public final class RaftNode {
         return raftLog;
     }
 
+    @Getter
+    private final StateMachine machine = new StateMachine();
+
+    public void commitThrough(long index, java.util.function.Consumer<ApplyResult> callback) {
+        raftLog.commitThrough(index);
+        while (machine.lastApplied() < raftLog.commitIndex()) {
+            callback.accept(machine.apply(raftLog.entryAt(machine.lastApplied() + 1)));
+        }
+    }
+
     public void stop() {
         state.onExit();
         electionTimer.cancel();

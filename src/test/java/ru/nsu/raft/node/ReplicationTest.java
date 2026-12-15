@@ -87,7 +87,7 @@ class ReplicationTest {
         assertThat(reply).isNotDone();
         assertThat(fixture.log.commitIndex()).isZero();
         fixture.acknowledge(fixture.lastAppend("c"), 1, true);
-        assertThat(reply.join().index()).isEqualTo(2);
+        assertThat(reply.orTimeout(1, java.util.concurrent.TimeUnit.SECONDS).join().index()).isEqualTo(2);
         assertThat(fixture.log.commitIndex()).isEqualTo(2);
         assertThat(fixture.lastAppend("d").request().leaderCommit()).isEqualTo(2);
     }
@@ -133,6 +133,7 @@ class ReplicationTest {
         var leader = electedLeader();
         var old = leader.lastAppend("b");
         var reply = leader.submit("newer");
+        assertThat(leader.lastAppend("b").request().lastIndex()).isEqualTo(2);
         leader.acknowledge(leader.lastAppend("b"), 1, true);
         int sentBefore = leader.appends.size();
         leader.acknowledge(old, 1, false);

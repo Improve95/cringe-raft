@@ -3,3 +3,7 @@ raft:
     node-1: http://node-1:8080
     node-2: http://node-2:8080
     node-3: http://node-3:8080
+  public-nodes:
+    node-1: http://localhost:8081
+    node-2: http://localhost:8082
+    node-3: http://localhost:8083

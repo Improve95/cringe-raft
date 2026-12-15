@@ -32,7 +32,11 @@ public class LogController {
     @GetMapping("/log")
     @Operation(summary = "Получить локальный снимок лога и индекс фиксации")
     public LogSnapshot log() {
-        return node.snapshot().log();
+        var snapshot = node.snapshot().log();
+        var entries = snapshot.entries().stream().map(entry ->
+            entry.operation() instanceof ru.nsu.raft.node.Command.LeaseCommand
+                ? new ru.nsu.raft.node.logger.LogEntry(entry.index(), entry.term(), null) : entry).toList();
+        return new LogSnapshot(entries, snapshot.commitIndex());
     }
 
     @PostMapping("/entries")
@@ -42,8 +46,9 @@ public class LogController {
     )
     public EntryResponse addEntry(@RequestBody EntryRequest request)
         throws ExecutionException, InterruptedException {
-        var reply = new CompletableFuture<EntryResponse>().orTimeout(timeoutMillis, TimeUnit.MILLISECONDS);
-        queue.post(new ClientEntryReceived(request, reply));
-        return reply.get();
+        var reply = new CompletableFuture<ru.nsu.raft.node.ApplyResult>().orTimeout(timeoutMillis, TimeUnit.MILLISECONDS);
+        queue.post(new ClientEntryReceived(new ru.nsu.raft.node.Command.Legacy(request.command()), reply));
+        var result = reply.get();
+        return new EntryResponse(result.index(), result.term());
     }
 }

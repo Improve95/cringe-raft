@@ -19,6 +19,12 @@ public final class HeartbeatScheduler {
         intervalMillis = properties.heartbeatInterval().toMillis();
     }
 
+    public long now() { return System.nanoTime(); }
+
+    public ScheduledFuture<?> schedule(ru.nsu.raft.node.event.LeaseDeadline event, long nanos) {
+        return scheduler.schedule(() -> queue.post(event), nanos, TimeUnit.NANOSECONDS);
+    }
+
     public void start() {
         stop();
         scheduled = scheduler.scheduleAtFixedRate(

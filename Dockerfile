@@ -4,7 +4,7 @@ WORKDIR /workspace
 
 COPY gradle/ gradle/
 COPY --chmod=0755 gradlew gradlew
-COPY build.gradle settings.gradle ./
+COPY openapi_lock.json build.gradle settings.gradle ./
 COPY src/ src/
 
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar

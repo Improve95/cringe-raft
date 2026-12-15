@@ -56,6 +56,7 @@ class RaftApiTest {
         postJson("/entries", "{\"command\":\"wrong-role\"}")
             .andExpect(status().isConflict());
 
+        mvc.perform(get("/query").param("key","k")).andExpect(jsonPath("$.error").value("leader_unknown"));
         queue.post(new ElectionTimeout(timer.epoch()));
         await().atMost(Duration.ofSeconds(2)).until(() -> node.snapshot().status().role() == NodeRole.LEADER);
         postJson("/entries", "{\"command\":\"hello\"}")
@@ -68,6 +69,34 @@ class RaftApiTest {
             .andExpect(jsonPath("$.state.lastEntry.command").value("hello"))
             .andExpect(jsonPath("$.state.lastIndex").value(2));
 
+        for (String invalid : new String[]{"", "{", "{}", "{\"key\":1,\"value\":1}", "{\"key\":\"k\"}"}) {
+            postJson("/query", invalid).andExpect(status().is(422)).andExpect(jsonPath("$.detail[0].loc[0]").value("body"));
+        }
+        mvc.perform(get("/query").param("key","")).andExpect(status().is(422));
+        mvc.perform(get("/query").param("key","k")).andExpect(status().isNotFound());
+        postJson("/query","{\"key\":\"k\",\"value\":null}").andExpect(jsonPath("$.leader_log_index").value(3));
+        mvc.perform(get("/query").param("key","k")).andExpect(status().isOk()).andExpect(jsonPath("$.value").value(nullValue()));
+        postJson("/query","{\"key\":\"k\",\"value\":42}").andExpect(jsonPath("$.leader_log_index").value(4));
+        postJson("/query","{\"key\":\"\",\"value\":false}").andExpect(status().isOk());
+        mvc.perform(get("/query").param("key","k")).andExpect(jsonPath("$.value").value(42));
+        postJson("/cas", "{\"key\":\"missing\",\"expected\":null,\"new\":1}")
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("not_found"));
+        postJson("/cas", "{\"key\":\"k\",\"expected\":42}").andExpect(status().is(422));
+        postJson("/cas", "{\"key\":\"k\",\"expected\":true,\"new\":null}")
+            .andExpect(status().is(412)).andExpect(jsonPath("$.error").value("mismatch"));
+        String token = "{\"key\":\"k\",\"owner_id\":\"private-token\"";
+        for (String ttl : new String[]{"0", "-1", "86400.0001", "null", "true", "\"1\""}) {
+            postJson("/lock", token + ",\"ttl\":" + ttl + "}").andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail[0].loc[1]").value("ttl"));
+        }
+        postJson("/lock", token + ",\"ttl\":86400}").andExpect(status().isOk());
+        postJson("/lock", token + ",\"ttl\":0.75}").andExpect(status().isOk());
+        assertThat(mvc.perform(get("/log")).andReturn().getResponse().getContentAsString())
+            .doesNotContain("private-token");
+        postJson("/release", token.replace("private-token", "other") + "}").andExpect(status().is(412));
+        postJson("/release", token + "}").andExpect(status().isOk());
+        postJson("/release", token + "}").andExpect(jsonPath("$.error").value("owner_retired"));
+        mvc.perform(get("/query").param("key","k")).andExpect(jsonPath("$.value").value(42));
         postJson(
             "/raft/request-vote",
             "{\"term\":0,\"candidateId\":\"peer\",\"lastLogIndex\":0,\"lastLogTerm\":0}")
