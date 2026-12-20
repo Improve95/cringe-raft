@@ -1,13 +1,13 @@
 package ru.nsu.raft.node;
 
 import ru.nsu.raft.node.logger.LogEntry;
-import tools.jackson.databind.*;
-import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+
 import java.util.*;
 
+import static ru.nsu.raft.config.JsonConfiguration.VALUES;
+
 public final class StateMachine {
-    private static final JsonMapper JSON = JsonMapper.builder()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
 
     public record Lease(String owner, long version, long nanos) {}
     private record Token(String key, String owner) {}
@@ -30,7 +30,7 @@ public final class StateMachine {
             }
             case Command.Cas(var key, var expected, var replacement) -> {
                 if (!values.containsKey(key)) yield "not_found";
-                if (!equal(JSON.readTree(values.get(key)), JSON.readTree(expected))) yield "mismatch";
+                if (!equal(VALUES.readTree(values.get(key)), VALUES.readTree(expected))) yield "mismatch";
                 values.put(key, replacement);
                 yield null;
             }
@@ -65,16 +65,26 @@ public final class StateMachine {
     }
 
     private static boolean equal(JsonNode a, JsonNode b) {
-        if (a.isNumber() && b.isNumber()) return a.decimalValue().compareTo(b.decimalValue()) == 0;
-        if (a.getNodeType() != b.getNodeType() || a.size() != b.size()) return false;
-        if (a.isArray()) {
-            for (int i = 0; i < a.size(); i++) if (!equal(a.get(i), b.get(i))) return false;
-            return true;
+        // Deep values must not consume one event-loop stack frame per nesting level.
+        record Pair(JsonNode left, JsonNode right) {}
+        var pending = new ArrayDeque<Pair>();
+        pending.push(new Pair(a, b));
+        while (!pending.isEmpty()) {
+            var pair = pending.pop();
+            var left = pair.left();
+            var right = pair.right();
+            if (left.getNodeType() != right.getNodeType() || left.size() != right.size()) return false;
+            if (left.isNumber()) {
+                if (left.decimalValue().compareTo(right.decimalValue()) != 0) return false;
+            } else if (left.isArray()) {
+                for (int i = 0; i < left.size(); i++) pending.push(new Pair(left.get(i), right.get(i)));
+            } else if (left.isObject()) {
+                for (String key : left.propertyNames()) {
+                    if (!right.has(key)) return false;
+                    pending.push(new Pair(left.get(key), right.get(key)));
+                }
+            } else if (!left.equals(right)) return false;
         }
-        if (a.isObject()) {
-            for (String key : a.propertyNames()) if (!b.has(key) || !equal(a.get(key), b.get(key))) return false;
-            return true;
-        }
-        return a.equals(b);
+        return true;
     }
 }

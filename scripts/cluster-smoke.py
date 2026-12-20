@@ -54,6 +54,7 @@ def eventually(check, description):
 def main():
     if not JAR.exists():
         raise SystemExit('Run ./gradlew bootJar first')
+    large_json = '--large-json' in sys.argv
     ports = free_ports()
     processes = {}
     files = []
@@ -64,7 +65,7 @@ def main():
         def start(node):
             output = open(Path(directory) / f'{node}-{len(files)}.log', 'w')
             files.append(output)
-            args = ['java', '-Xmx128m', '-jar', str(JAR), f'--server.port={ports[node]}',
+            args = ['java', '-Xmx1g' if large_json else '-Xmx128m', '-jar', str(JAR), f'--server.port={ports[node]}',
                     f'--raft.node-id={node}']
             args.append(f'--RAFT_CONFIG=file:{config}')
             processes[node] = subprocess.Popen(args, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
@@ -196,6 +197,20 @@ def main():
                 from benchmark import run
                 run(ports[current], next(ports[n] for n in processes if n != current))
                 compare()
+            if large_json:
+                # Exceed Jackson's default string limit on both client and AppendEntries paths.
+                item = {'key': 'large', 'value': 'x' * 21_000_000}
+                status, result = request(ports[current], '/query', item)
+                assert status == 200, (status, result)
+                stop(current)
+                successor = eventually(leader, 'leader with large entry')
+                assert request(ports[successor], '/query?key=large') == (200, item)
+                status, result = request(ports[successor], '/cas',
+                                         {'key': 'large', 'expected': item['value'], 'new': 1})
+                assert status == 200, (status, result)
+                assert request(ports[successor], '/query?key=large') == (200, {'key': 'large', 'value': 1})
+                print('Large JSON: replicated 21 million characters, read and replaced after failover')
+                return
             for node in list(processes):
                 if node != current:
                     stop(node)

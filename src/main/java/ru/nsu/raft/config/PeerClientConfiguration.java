@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import tools.jackson.databind.json.JsonMapper;
 import ru.nsu.raft.runtime.EventQueue;
 import ru.nsu.raft.transport.PeerClient;
 
@@ -29,12 +31,15 @@ public class PeerClientConfiguration {
 
     @Bean
     RestClient peerRestClient(
-        HttpClient peerHttpClient, PeerClientProperties properties,
+        HttpClient peerHttpClient, PeerClientProperties properties, JsonMapper mapper,
         @Qualifier("peerExecutor") ExecutorService executor
     ) {
         var requestFactory = new JdkClientHttpRequestFactory(peerHttpClient, executor);
         requestFactory.setReadTimeout(properties.readTimeout());
-        return RestClient.builder().requestFactory(requestFactory).build();
+        return RestClient.builder().requestFactory(requestFactory)
+            .configureMessageConverters(converters ->
+                converters.withJsonConverter(new JacksonJsonHttpMessageConverter(mapper)))
+            .build();
     }
 
     @Bean

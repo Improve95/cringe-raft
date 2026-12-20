@@ -11,17 +11,21 @@ import ru.nsu.raft.config.ClusterProperties;
 import ru.nsu.raft.node.*;
 import ru.nsu.raft.node.event.*;
 import ru.nsu.raft.runtime.EventQueue;
-import tools.jackson.databind.*;
-import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.annotation.JsonSerialize;
+
+import java.io.StringWriter;
 import java.net.URI;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static ru.nsu.raft.config.JsonConfiguration.VALUES;
+
 @RestController
 public class ClientController {
-    private static final JsonMapper JSON = JsonMapper.builder()
-        .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-        .build();
     private final EventQueue queue;
     private final ClusterProperties cluster;
     private final Map<String, URI> addresses;
@@ -45,7 +49,31 @@ public class ClientController {
         var reply = new CompletableFuture<String>();
         queue.post(new ReadKey(key, reply));
         String json = reply.orTimeout(cluster.rpcTimeout().toMillis(), TimeUnit.MILLISECONDS).get();
-        return json == null ? error(404, "not_found") : ResponseEntity.ok(Map.of("key", key, "value", JSON.readTree(json)));
+        if (json == null) return error(404, "not_found");
+        return ResponseEntity.ok(new QueryResponse(key, json));
+    }
+
+    private record QueryResponse(String key, @JsonSerialize(using = StoredJsonSerializer.class) String value) {}
+
+    // Stream the encoded value into the HTTP response without rebuilding the tree.
+    public static final class StoredJsonSerializer extends ValueSerializer<String> {
+        @Override
+        public void serialize(String json, JsonGenerator writer, SerializationContext context) {
+            try (var parser = VALUES.createParser(json)) {
+                parser.nextToken();
+                writer.copyCurrentStructureExact(parser);
+            }
+        }
+    }
+
+    // Copy tokens iteratively: JsonNode.toString() uses its own default writer and depth limit.
+    private static String encode(JsonNode value) {
+        var output = new StringWriter();
+        try (var writer = VALUES.createGenerator(output); var parser = VALUES.treeAsTokens(value)) {
+            parser.nextToken();
+            writer.copyCurrentStructureExact(parser);
+        }
+        return output.toString();
     }
 
     @PostMapping({"/query", "/cas", "/lock", "/release"})
@@ -56,7 +84,7 @@ public class ClientController {
         }
         JsonNode body;
         try {
-            body = JSON.readTree(request.getInputStream());
+            body = VALUES.readTree(request.getInputStream());
         } catch (tools.jackson.core.JacksonException e) {
             return invalid("body", null);
         }
@@ -67,12 +95,12 @@ public class ClientController {
         switch (route(request)) {
             case "/query" -> {
                 if (!body.has("value")) return invalid("body", "value");
-                command = new Command.Put(key, body.get("value").toString());
+                command = new Command.Put(key, encode(body.get("value")));
             }
             case "/cas" -> {
                 if (!body.has("expected")) return invalid("body", "expected");
                 if (!body.has("new")) return invalid("body", "new");
-                command = new Command.Cas(key, body.get("expected").toString(), body.get("new").toString());
+                command = new Command.Cas(key, encode(body.get("expected")), encode(body.get("new")));
             }
             default -> {
                 if (key.isEmpty()) return invalid("body", "key");
